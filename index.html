@@ -136,7 +136,7 @@ function hoje(){
   const list=items(doc).filter(t=>t.date===S.day).sort((a,b)=>a.done-b.done||a.id.localeCompare(b.id));
   const late=S.day===today()?Object.keys(D).filter(k=>k.startsWith('tarefas-')).flatMap(k=>items(k).filter(t=>!t.done&&t.date<S.day).map(t=>({...t,doc:k}))):[];
   const task=(t,d)=>`<div class="item"><button class="check" data-a="toggle" data-doc="${d}" data-id="${esc(t.id)}" aria-pressed="${!!t.done}" aria-label="Feito">${t.done?'✓':''}</button><span class="grow ${t.done?'done':''}">${esc(t.text)}</span><button class="ghost" data-a="tedit" data-doc="${d}" data-id="${esc(t.id)}" aria-label="Editar">✎</button>${del(d,t.id)}</div>`;
-  return (S.day===today()?summary():'')+nav(S.day===today()?'Hoje':nice(S.day,{weekday:'short',day:'numeric',month:'short'}),'day')+
+  return (S.day===today()?nomeCard()+summary():'')+nav(S.day===today()?'Hoje':nice(S.day,{weekday:'short',day:'numeric',month:'short'}),'day')+
   (S.tedit?`<form class="card" data-f="tedit"><h2>Editar tarefa</h2><input id="etext" value="${draft('etext')}" aria-label="Tarefa"><input id="edate" type="date" value="${draft('edate')}" aria-label="Dia"><div class="row"><button class="main grow" ${off()}>Guardar alterações</button><button type="button" data-a="tcancel">Cancelar</button></div></form>`:'')+
   `<form class="card" data-f="task"><div class="row"><input id="task" placeholder="O que tens para fazer?" value="${draft('task')}" autocomplete="off" aria-label="Nova tarefa"><button class="main" ${off()}>Juntar</button></div>
   ${list.length?`<small>${list.filter(t=>t.done).length} de ${list.length} feitas</small>${list.map(t=>task(t,doc)).join('')}`:'<p class="mute">Nada marcado para este dia.</p>'}</form>
@@ -255,11 +255,13 @@ function notas(){
   list.map(n=>`<div class="card"><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.text)}</p><div class="row"><small class="grow">${new Date(n.at).toLocaleDateString('pt-PT',{day:'numeric',month:'short'})}</small><button data-a="edit" data-id="${esc(n.id)}">Editar</button>${del('notas',n.id)}</div></div>`).join('')+backup();
 }
 const hello=()=>{const h=new Date().getHours();return h>=6&&h<12?'Bom dia':h>=12&&h<19?'Boa tarde':'Boa noite'};
+const nome=()=>(D.perfil?.nome||'').trim();
+const nomeCard=()=>nome()?'':`<form class="card" data-f="nome"><h2>Como te chamas?</h2><small>O nome fica guardado só neste telemóvel e é usado na saudação.</small><input id="nome" placeholder="O teu nome" value="${draft('nome')}" aria-label="Nome" autocomplete="name"><button class="main" ${off()}>Guardar nome</button></form>`;
 function render(){
   const a=document.activeElement,keep=a&&a.id&&$('#view').contains(a)?a.id:null;
   let pos=null;try{pos=a.selectionStart}catch(e){}
   $('#view').innerHTML={hoje,metas,dinheiro,facul,notas}[S.tab]();
-  $('#title').textContent=hello()+', Afonso Moniz';
+  $('#title').textContent=hello()+(nome()?', '+nome():'');
   $('#sub').textContent=new Date().toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'});
   document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   if(keep&&$('#'+keep)){$('#'+keep).focus();try{$('#'+keep).setSelectionRange(pos,pos)}catch(e){}}
@@ -306,6 +308,7 @@ document.addEventListener('submit',e=>{
     if(!t){render();return}
     status('Tarefa alterada.');if(old.doc!==to)put(old.doc,old.id,null);put(to,old.id,{...t,text,date})}
   if(f==='limit'){const raw=v('limit'),c=raw?cents(raw):0;if(Number.isNaN(c)){status('Escreve um limite válido, por exemplo 200.');return}clear('limit');patch('dinheiro-'+S.month,{limit:c})}
+  if(f==='nome'){const n=v('nome');if(!n){status('Escreve o teu nome.');return}clear('nome');document.activeElement?.blur();status('Nome guardado.');patch('perfil',{nome:n})}
   if(f==='note'&&v('note')){const id=S.note||uid(),text=v('note');S.note=null;clear('note');put('notas',id,{text,at:Date.now()})}
 });
 document.addEventListener('click',e=>{
@@ -366,7 +369,7 @@ document.addEventListener('change',async e=>{
     pending=j.data;status('Ficheiro lido. Confirma para substituir os dados atuais.');render();
   }catch(x){status('Esse ficheiro não é uma cópia do Balanço.')}
 });
-const backup=()=>`<div class="card"><h2>Cópia de segurança</h2><small>Os teus dados estão só neste telemóvel. Guarda uma cópia de vez em quando.</small><button data-a="export">Guardar cópia</button>
+const backup=()=>`<form class="card" data-f="nome"><h2>O teu nome</h2><small>É o nome usado na saudação e fica guardado só neste telemóvel.</small><input id="nome" placeholder="O teu nome" value="${esc(S.drafts.nome??nome())}" aria-label="Nome" autocomplete="name"><button class="main" ${off()}>Guardar nome</button></form><div class="card"><h2>Cópia de segurança</h2><small>Os teus dados estão só neste telemóvel. Guarda uma cópia de vez em quando.</small><button data-a="export">Guardar cópia</button>
   ${pending?'<div class="row"><button class="main grow" data-a="restore">Substituir os dados</button><button data-a="nrestore">Cancelar</button></div>':'<label class="stack"><small>Recuperar de uma cópia</small><input id="import" type="file" accept=".json,application/json"></label>'}</div>`;
 
 /* arranque */
