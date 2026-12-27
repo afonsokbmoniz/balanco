@@ -65,6 +65,26 @@ small,.mute{color:var(--mute);font-size:14px}
 .ring text{fill:var(--ink);font:800 24px "Bricolage Grotesque",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
 .stack{display:flex;flex-direction:column;gap:10px}
 #status:empty{display:none}
+.hero{flex-direction:row;align-items:center;gap:16px;background:linear-gradient(135deg,var(--soft),var(--card))}
+.hero .ring{width:96px;height:96px}.hero .ring .bg{stroke:var(--line)}
+.htitle{font:800 22px/1.2 "Bricolage Grotesque",system-ui,sans-serif}
+.week{display:flex;gap:4px;align-items:stretch}
+.week button{padding:6px 0;min-width:0}
+.week .arrow{width:24px;flex:none;background:none;color:var(--mute)}
+.week .wd{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--card);border:1px solid var(--line)}
+.week .wd.now{border-color:var(--blue)}
+.week .wd[aria-pressed="true"]{background:var(--blue);color:var(--onblue)}
+.week .wd[aria-pressed="true"] small{color:var(--onblue)}
+.week i{width:6px;height:6px;border-radius:6px}.week i.on{background:var(--blue)}.week i.ex{background:var(--out)}
+.week [aria-pressed="true"] i.on{background:var(--onblue)}
+button.tile.money{align-items:stretch;gap:12px}
+.money .row.wide{align-items:flex-end}.right{text-align:right}
+.chart{display:flex;gap:8px}
+.col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px}
+.track{height:56px;width:100%;display:flex;align-items:flex-end;background:var(--soft);border-radius:8px;overflow:hidden}
+.track i{display:block;width:100%;background:var(--blue)}
+.pill{background:var(--soft);color:var(--blue);border-radius:99px;padding:6px 12px;font-weight:700;font-size:14px}
+button.star[aria-pressed="true"]{color:var(--blue);font-size:20px}
 input.tick{width:22px;height:22px;flex:none;accent-color:var(--blue)}
 button.tile{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;font-weight:500;min-width:0}
 button.tile.wide{flex-direction:row;align-items:center;gap:14px}
@@ -117,30 +137,45 @@ const draft=id=>esc(S.drafts[id]||'');
 const off=()=>ready?'':'disabled';
 const opts=(list,id)=>list.map(c=>`<option ${S.drafts[id]===c?'selected':''}>${c}</option>`).join('');
 
-/* resumo do dia: tarefas, saldo do mês e meta principal */
+/* Hoje: destaque do dia, semana, gastos, meta e faculdade */
+const addDays=(d,n)=>{const x=dt(d);x.setDate(x.getDate()+n);return iso(x)};
+const tasksOn=d=>items('tarefas-'+d.slice(0,7)).filter(t=>t.date===d);
+function hero(){
+  const list=tasksOn(S.day),done=list.filter(t=>t.done).length,p=list.length?Math.round(done/list.length*100):0;
+  const top=list.filter(t=>!t.done).sort((a,b)=>!!b.star-!!a.star||a.id.localeCompare(b.id))[0];
+  const title=!list.length?'Dia por planear':!top?'Tudo feito':(list.length-done)+(list.length-done===1?' tarefa por fazer':' tarefas por fazer');
+  return `<div class="card hero">${ring(p)}<div class="grow"><small>${S.day===today()?'O teu dia':nice(S.day,{day:'numeric',month:'long'})}</small><br><span class="htitle">${title}</span><br><small>${top?(top.star?'★ ':'A seguir: ')+esc(top.text):list.length?done+' de '+list.length+' concluídas':'Junta a primeira tarefa em baixo'}</small></div></div>`;
+}
+function week(){
+  const mon=addDays(S.day,-((dt(S.day).getDay()+6)%7));
+  return `<div class="week"><button class="arrow" data-a="day" data-n="-7" aria-label="Semana anterior">‹</button>${[0,1,2,3,4,5,6].map(n=>{const d=addDays(mon,n),open=tasksOn(d).some(t=>!t.done),ex=exams().some(x=>x.date===d&&!x.done);
+    return `<button class="wd${d===today()?' now':''}" data-a="pick" data-id="${d}" aria-pressed="${d===S.day}" aria-label="${nice(d,{weekday:'long',day:'numeric',month:'long'})}"><small>${'STQQSSD'[n]}</small><b>${dt(d).getDate()}</b><i class="${ex?'ex':open?'on':''}"></i></button>`}).join('')}<button class="arrow" data-a="day" data-n="7" aria-label="Semana seguinte">›</button></div>`;
+}
 function summary(){
   const t=today(),m=t.slice(0,7),n=new Date(),Y=n.getFullYear();
-  const tasks=items('tarefas-'+m).filter(x=>x.date===t),open=tasks.filter(x=>!x.done).length;
   const mv=moves(m),sum=k=>mv.filter(x=>x.kind===k).reduce((a,x)=>a+x.cents,0);
-  const bal=sum('in')-sum('out')-sum('save'),spent=mv.filter(x=>x.kind==='out'&&x.date===t).reduce((a,x)=>a+x.cents,0);
+  const bal=sum('in')-sum('out')-sum('save');
+  const days=[-6,-5,-4,-3,-2,-1,0].map(k=>{const d=addDays(t,k);return{d,v:moves(d.slice(0,7)).filter(x=>x.kind==='out'&&x.date===d).reduce((a,x)=>a+x.cents,0)}});
+  const max=Math.max(...days.map(x=>x.v),1),total=days.reduce((a,x)=>a+x.v,0);
   const soon=n.getMonth()==11&&n.getDate()>=15?[Y+1,Y]:[Y,Y+1];
   let g,year;const nx=nextExam();
   for(const y of soon){const l=items('metas-'+y).sort((a,b)=>a.id.localeCompare(b.id));g=l.find(x=>x.money)||l[0];if(g){year=y;break}}
-  return `<div class="tot"><button class="tile" data-tab="hoje" data-focus="task"><small>Tarefas de hoje</small><span class="big">${open}</span><small>${tasks.length?(open?'por fazer de '+tasks.length:'Tudo feito'):'Nada marcado'}</small></button>
-  <button class="tile" data-tab="dinheiro"><small>Saldo do mês</small><span class="big mid ${bal<0?'out':''}">${eur(bal)}</span><small>${spent?'Hoje gastaste '+eur(spent):'Sem gastos hoje'}</small></button></div>
+  return `<button class="tile money" data-tab="dinheiro"><span class="row wide"><span class="grow"><small>Saldo do mês</small><br><span class="big ${bal<0?'out':''}">${eur(bal)}</span></span><span class="right"><small>Gastos em 7 dias</small><br><b>${eur(total)}</b></span></span>
+    <span class="chart">${days.map(x=>`<span class="col" title="${eur(x.v)}"><span class="track"><i style="height:${x.v?Math.max(8,x.v/max*100):0}%"></i></span><small>${'DSTQQSS'[dt(x.d).getDay()]}</small></span>`).join('')}</span></button>
   <button class="tile wide" data-tab="metas" ${g?`data-year="${year}"`:''}>${g?`${ring(pct(g))}<span><small>Meta principal · ${year}</small><br><b>${esc(g.text)}</b><br><small>${g.cur>=g.target?'Alcançada':g.money?'Faltam '+eur(g.target-g.cur):g.target>1?g.cur+' de '+g.target:'Por fazer'}</small></span>`:'<span><small>Meta principal</small><br><b>Cria a tua primeira meta</b></span>'}</button>
-  <button class="tile wide" data-tab="facul">${nx?`<span class="grow"><small>Próximo: ${esc(nx.type.toLowerCase())}</small><br><b>${esc(nx.title)}</b><br><small>${esc(nx.subject||nice(nx.date,{day:'numeric',month:'short'}))}</small></span><b>${when(daysTo(nx.date))}</b>`:'<span><small>Faculdade</small><br><b>Sem testes marcados</b></span>'}</button>`;
+  <button class="tile wide" data-tab="facul">${nx?`<span class="grow"><small>Próximo: ${esc(nx.type.toLowerCase())}</small><br><b>${esc(nx.title)}</b><br><small>${esc(nx.subject||nice(nx.date,{day:'numeric',month:'short'}))}</small></span><span class="pill">${when(daysTo(nx.date))}</span>`:'<span><small>Faculdade</small><br><b>Sem testes marcados</b></span>'}</button>`;
 }
+const quick=()=>`<form class="card" data-f="quick"><h2>Gasto rápido</h2><div class="row"><input id="qamount" inputmode="decimal" placeholder="Valor (€)" value="${draft('qamount')}" aria-label="Valor do gasto"><select id="qcat" aria-label="Categoria">${opts(CATS,'qcat')}</select></div><button class="main" ${off()}>Registar gasto</button></form>`;
 function hoje(){
   const doc='tarefas-'+S.day.slice(0,7);
-  const list=items(doc).filter(t=>t.date===S.day).sort((a,b)=>a.done-b.done||a.id.localeCompare(b.id));
+  const list=items(doc).filter(t=>t.date===S.day).sort((a,b)=>a.done-b.done||!!b.star-!!a.star||a.id.localeCompare(b.id));
   const late=S.day===today()?Object.keys(D).filter(k=>k.startsWith('tarefas-')).flatMap(k=>items(k).filter(t=>!t.done&&t.date<S.day).map(t=>({...t,doc:k}))):[];
-  const task=(t,d)=>`<div class="item"><button class="check" data-a="toggle" data-doc="${d}" data-id="${esc(t.id)}" aria-pressed="${!!t.done}" aria-label="Feito">${t.done?'✓':''}</button><span class="grow ${t.done?'done':''}">${esc(t.text)}</span><button class="ghost" data-a="tedit" data-doc="${d}" data-id="${esc(t.id)}" aria-label="Editar">✎</button>${del(d,t.id)}</div>`;
-  return (S.day===today()?nomeCard()+summary():'')+nav(S.day===today()?'Hoje':nice(S.day,{weekday:'short',day:'numeric',month:'short'}),'day')+
+  const task=(t,d)=>`<div class="item"><button class="check" data-a="toggle" data-doc="${d}" data-id="${esc(t.id)}" aria-pressed="${!!t.done}" aria-label="Feito">${t.done?'✓':''}</button><span class="grow ${t.done?'done':''}">${esc(t.text)}</span><button class="ghost star" data-a="star" data-doc="${d}" data-id="${esc(t.id)}" aria-pressed="${!!t.star}" aria-label="Importante">${t.star?'★':'☆'}</button><button class="ghost" data-a="tedit" data-doc="${d}" data-id="${esc(t.id)}" aria-label="Editar">✎</button>${del(d,t.id)}</div>`;
+  return ((D.perfil?.name||D.perfil?.nome)?'':nameCard())+hero()+week()+
   (S.tedit?`<form class="card" data-f="tedit"><h2>Editar tarefa</h2><input id="etext" value="${draft('etext')}" aria-label="Tarefa"><input id="edate" type="date" value="${draft('edate')}" aria-label="Dia"><div class="row"><button class="main grow" ${off()}>Guardar alterações</button><button type="button" data-a="tcancel">Cancelar</button></div></form>`:'')+
   `<form class="card" data-f="task"><div class="row"><input id="task" placeholder="O que tens para fazer?" value="${draft('task')}" autocomplete="off" aria-label="Nova tarefa"><button class="main" ${off()}>Juntar</button></div>
   ${list.length?`<small>${list.filter(t=>t.done).length} de ${list.length} feitas</small>${list.map(t=>task(t,doc)).join('')}`:'<p class="mute">Nada marcado para este dia.</p>'}</form>
-  ${late.length?`<div class="card"><h2>Ficou por fazer</h2>${late.map(t=>`<div class="item"><span class="grow">${esc(t.text)}<br><small>${nice(t.date,{day:'numeric',month:'short'})}</small></span><button data-a="move" data-doc="${t.doc}" data-id="${esc(t.id)}">Passar p/ hoje</button><button class="ghost" data-a="tedit" data-doc="${t.doc}" data-id="${esc(t.id)}" aria-label="Editar">✎</button>${del(t.doc,t.id)}</div>`).join('')}</div>`:''}`;
+  ${late.length?`<div class="card"><h2>Ficou por fazer</h2>${late.map(t=>`<div class="item"><span class="grow">${esc(t.text)}<br><small>${nice(t.date,{day:'numeric',month:'short'})}</small></span><button data-a="move" data-doc="${t.doc}" data-id="${esc(t.id)}">Passar p/ hoje</button><button class="ghost" data-a="tedit" data-doc="${t.doc}" data-id="${esc(t.id)}" aria-label="Editar">✎</button>${del(t.doc,t.id)}</div>`).join('')}</div>`:''}`+(S.day===today()?quick()+summary():'');
 }
 const ring=p=>`<svg class="ring" viewBox="0 0 112 112" role="img" aria-label="${p}% concluído"><circle class="bg" cx="56" cy="56" r="48"/>${p?`<circle class="fg" cx="56" cy="56" r="48" pathLength="100" stroke-dasharray="${p} 100" transform="rotate(-90 56 56)"/>`:''}<text x="56" y="56">${p}%</text></svg>`;
 const pct=g=>Math.min(100,Math.floor(g.cur/g.target*100));
@@ -252,16 +287,14 @@ const fclear=()=>{S.fedit=null;clear('ftitle','fsubject','ftype','fdate','ftime'
 function notas(){
   const list=items('notas').sort((a,b)=>b.at-a.at);
   return `<form class="card" data-f="note"><h2>${S.note?'Editar nota':'Nova nota'}</h2><textarea id="note" placeholder="Escreve aqui…" aria-label="Nota">${draft('note')}</textarea><div class="row"><button class="main grow" ${off()}>Guardar nota</button>${S.note?'<button type="button" data-a="cancel">Cancelar</button>':''}</div></form>`+
-  list.map(n=>`<div class="card"><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.text)}</p><div class="row"><small class="grow">${new Date(n.at).toLocaleDateString('pt-PT',{day:'numeric',month:'short'})}</small><button data-a="edit" data-id="${esc(n.id)}">Editar</button>${del('notas',n.id)}</div></div>`).join('')+backup();
+  list.map(n=>`<div class="card"><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.text)}</p><div class="row"><small class="grow">${new Date(n.at).toLocaleDateString('pt-PT',{day:'numeric',month:'short'})}</small><button data-a="edit" data-id="${esc(n.id)}">Editar</button>${del('notas',n.id)}</div></div>`).join('')+nameCard()+backup();
 }
 const hello=()=>{const h=new Date().getHours();return h>=6&&h<12?'Bom dia':h>=12&&h<19?'Boa tarde':'Boa noite'};
-const nome=()=>(D.perfil?.nome||'').trim();
-const nomeCard=()=>nome()?'':`<form class="card" data-f="nome"><h2>Como te chamas?</h2><small>O nome fica guardado só neste telemóvel e é usado na saudação.</small><input id="nome" placeholder="O teu nome" value="${draft('nome')}" aria-label="Nome" autocomplete="name"><button class="main" ${off()}>Guardar nome</button></form>`;
 function render(){
   const a=document.activeElement,keep=a&&a.id&&$('#view').contains(a)?a.id:null;
   let pos=null;try{pos=a.selectionStart}catch(e){}
   $('#view').innerHTML={hoje,metas,dinheiro,facul,notas}[S.tab]();
-  $('#title').textContent=hello()+(nome()?', '+nome():'');
+  $('#title').textContent=hello()+((D.perfil?.name||D.perfil?.nome)?', '+D.perfil.name:'');
   $('#sub').textContent=new Date().toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'});
   document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   if(keep&&$('#'+keep)){$('#'+keep).focus();try{$('#'+keep).setSelectionRange(pos,pos)}catch(e){}}
@@ -294,6 +327,9 @@ document.addEventListener('submit',e=>{
     if(!desc||!(c>0)||!Number.isInteger(day)||day<1||day>31){status('Preenche o nome, o valor e um dia de 1 a 31.');return}
     const cur=today().slice(0,7),x={desc,cents:c,day,cat:v('xcat'),from:v('xfrom')==='Começa no próximo mês'?shift(cur,1):cur,until:null};
     clear('xdesc','xamount','xday','xfrom','xcat');document.activeElement?.blur();status('Despesa fixa guardada.');put('fixas',uid(),x)}
+  if(f==='name'){const name=v('myname');clear('myname');document.activeElement?.blur();status(name?'Nome guardado.':'Nome removido.');patch('perfil',{name})}
+  if(f==='quick'){const c=cents(v('qamount'));if(!(c>0)){status('Escreve um valor válido, por exemplo 4,50.');return}
+    const date=today(),x={kind:'out',cents:c,cat:v('qcat'),desc:'',date};clear('qamount','qcat');document.activeElement?.blur();status('Gasto registado: '+eur(c));put('dinheiro-'+date.slice(0,7),uid(),x)}
   if(f==='save')saveMoney(e.target.dataset.id,1);
   if(f==='money'){const c=cents(v('amount'));if(!(c>0)){status('Escreve um valor válido, por exemplo 4,50.');return}
     const date=v('date')||today(),x={kind:S.kind,cents:c,cat:v('cat'),desc:v('desc'),date};
@@ -308,7 +344,6 @@ document.addEventListener('submit',e=>{
     if(!t){render();return}
     status('Tarefa alterada.');if(old.doc!==to)put(old.doc,old.id,null);put(to,old.id,{...t,text,date})}
   if(f==='limit'){const raw=v('limit'),c=raw?cents(raw):0;if(Number.isNaN(c)){status('Escreve um limite válido, por exemplo 200.');return}clear('limit');patch('dinheiro-'+S.month,{limit:c})}
-  if(f==='nome'){const n=v('nome');if(!n){status('Escreve o teu nome.');return}clear('nome');document.activeElement?.blur();status('Nome guardado.');patch('perfil',{nome:n})}
   if(f==='note'&&v('note')){const id=S.note||uid(),text=v('note');S.note=null;clear('note');put('notas',id,{text,at:Date.now()})}
 });
 document.addEventListener('click',e=>{
@@ -331,6 +366,8 @@ document.addEventListener('click',e=>{
   if(a==='export')return exportar();
   if(a==='restore'){D=pending;pending=null;save();status('Dados recuperados.')}
   if(a==='nrestore')pending=null;
+  if(a==='pick')S.day=id;
+  if(a==='star'){const t=D[doc].e[id];return put(doc,id,{...t,star:!t.star})}
   if(a==='tedit'){const t=D[doc].e[id];S.tedit={doc,id};Object.assign(S.drafts,{etext:t.text,edate:t.date});render();$('#etext').scrollIntoView({block:'center'});return}
   if(a==='tcancel'){S.tedit=null;clear('etext','edate')}
   if(a==='medit'){const x=D[doc].e[id];S.medit={doc,id};S.kind=x.kind;Object.assign(S.drafts,{amount:String(x.cents/100).replace('.',','),cat:x.cat,date:x.date,desc:x.desc});render();$('#amount').scrollIntoView({block:'center'});return}
@@ -355,6 +392,9 @@ document.addEventListener('click',e=>{
   render();
 });
 
+/* nome de quem usa a app */
+const nameCard=()=>`<form class="card" data-f="name"><h2>O teu nome</h2><input id="myname" maxlength="30" autocomplete="name" placeholder="Como te chamas?" value="${esc(S.drafts.myname??(D.perfil?.name||D.perfil?.nome)??'')}" aria-label="O teu nome"><button class="main">Guardar nome</button></form>`;
+
 /* cópia de segurança */
 async function exportar(){
   const file=new File([JSON.stringify({app:'balanco',v:1,data:D})],'balanco-'+today()+'.json',{type:'application/json'});
@@ -369,7 +409,7 @@ document.addEventListener('change',async e=>{
     pending=j.data;status('Ficheiro lido. Confirma para substituir os dados atuais.');render();
   }catch(x){status('Esse ficheiro não é uma cópia do Balanço.')}
 });
-const backup=()=>`<form class="card" data-f="nome"><h2>O teu nome</h2><small>É o nome usado na saudação e fica guardado só neste telemóvel.</small><input id="nome" placeholder="O teu nome" value="${esc(S.drafts.nome??nome())}" aria-label="Nome" autocomplete="name"><button class="main" ${off()}>Guardar nome</button></form><div class="card"><h2>Cópia de segurança</h2><small>Os teus dados estão só neste telemóvel. Guarda uma cópia de vez em quando.</small><button data-a="export">Guardar cópia</button>
+const backup=()=>`<div class="card"><h2>Cópia de segurança</h2><small>Os teus dados estão só neste telemóvel. Guarda uma cópia de vez em quando.</small><button data-a="export">Guardar cópia</button>
   ${pending?'<div class="row"><button class="main grow" data-a="restore">Substituir os dados</button><button data-a="nrestore">Cancelar</button></div>':'<label class="stack"><small>Recuperar de uma cópia</small><input id="import" type="file" accept=".json,application/json"></label>'}</div>`;
 
 /* arranque */
