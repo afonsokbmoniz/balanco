@@ -134,6 +134,7 @@ function patch(name,p){
   D[name]=next;
   save();
   render();
+  if(name==='faculdade'||name==='listas')syncReminders();
 }
 const save=()=>{try{localStorage.setItem('painel',JSON.stringify(D))}catch(e){status('Não foi possível guardar. Faz uma cópia de segurança.')}};
 const put=(name,id,v)=>patch(name,{e:{[id]:v}});
@@ -331,7 +332,7 @@ function visit(c){const had=fui().has(c);status((had?'Removido: ':'Adicionado: '
 function listas(){
  if(S.settings){
   const old=items('notas').sort((a,b)=>b.at-a.at);
-  return `<div class="row"><button data-a="settings">← Voltar</button><h2>Definições</h2></div>`+nameCard()+backup()+
+  return `<div class="row"><button data-a="settings">← Voltar</button><h2>Definições</h2></div>`+nameCard()+pushCard()+backup()+
   (old.length?`<div class="card"><h2>Notas antigas</h2><small>Guardadas da versão anterior.</small>${old.map(n=>`<div class="item"><span class="grow" style="white-space:pre-wrap">${esc(n.text)}</span>${del('notas',n.id)}</div>`).join('')}</div>`:'');
  }
  const ls=items('listas').sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||a.id.localeCompare(b.id));
@@ -350,6 +351,90 @@ function listas(){
  (ls.length?ls.map(card).join(''):'<div class="card"><p class="mute">Ainda não tens listas. Cria a primeira acima.</p></div>')+
  `<button class="tile wide" data-a="settings"><span style="font-size:22px">⚙</span><span class="grow"><b>Definições</b><br><small>Nome e cópia de segurança</small></span><span>›</span></button>`;
 }
+
+/* notificações push (opcional; só título/data/hora saem do telemóvel) */
+const PUSH_API='https://balanco-notificacoes.afonsomoniz0202.workers.dev'; /* preencher ao publicar: https://<worker>.<subdomínio>.workers.dev */
+const VAPID_PUBLIC_KEY='BMYbQXULGTyAXBJGQwYkzpIncbN6wlKrByWIUw3umD3STklF0jF8RGtIjcR_FuYSOcg8BEgJqDpFoK3KAiXu4vI';
+const pushCfg=()=>D.notificacoes||{};
+const pushReady=()=>!PUSH_API.startsWith('__')&&!VAPID_PUBLIC_KEY.startsWith('__');
+const b64u=bytes=>{let t='';for(const b of new Uint8Array(bytes))t+=String.fromCharCode(b);return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const fromB64u=str=>{const t=str.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(t+'='.repeat((4-t.length%4)%4)),c=>c.charCodeAt(0))};
+/* instante UTC de uma data+hora em Europe/Lisbon (trata DST) */
+function lisbonInstant(date,time){
+  const [y,m,d]=date.split('-').map(Number),[hh,mm]=time.split(':').map(Number);
+  let guess=Date.UTC(y,m-1,d,hh,mm);
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  for(let i=0;i<3;i++){
+    const parts=Object.fromEntries(fmt.formatToParts(new Date(guess)).map(x=>[x.type,x.value]));
+    const seen=Date.UTC(+parts.year,+parts.month-1,+parts.day,+parts.hour%24,+parts.minute);
+    const diff=Date.UTC(y,m-1,d,hh,mm)-seen;
+    if(!diff)break;guess+=diff;
+  }
+  return new Date(guess).toISOString();
+}
+const hashId=t=>{let h=5381;for(const c of t)h=((h<<5)+h+c.charCodeAt(0))>>>0;return h.toString(36)};
+function buildReminders(){
+  const out=[],now=Date.now();
+  const add=(kind,title,date,time,body)=>{
+    const sendAt=lisbonInstant(date,time);
+    if(Date.parse(sendAt)>now-3600e3)out.push({id:hashId(kind+'|'+title+'|'+date+'|'+time),title,body,sendAt});
+  };
+  for(const x of exams()){
+    if(x.done||x.date<today())continue;
+    const label=(x.type?x.type+': ':'')+x.title,when=nice(x.date,{day:'numeric',month:'short'})+(x.time?' às '+x.time:'');
+    add('facul-vespera',label,addDays(x.date,-1),'20:00','Amanhã, '+when+'.');
+    add('facul-dia',label,x.date,'08:00','Hoje, '+when+'.');
+  }
+  for(const l of items('listas')){
+    if(!l.date||l.date<today())continue;
+    if((l.items||[]).length&&l.items.every(i=>i.done))continue;
+    const when=nice(l.date,{day:'numeric',month:'short'});
+    add('lista-vespera','Lista: '+l.title,addDays(l.date,-1),'20:00','Amanhã, '+when+'.');
+    add('lista-dia','Lista: '+l.title,l.date,'08:00','Hoje, '+when+'.');
+  }
+  return out.sort((a,b)=>a.sendAt.localeCompare(b.sendAt)).slice(0,200);
+}
+async function pushFetch(path,method,body){
+  const r=await fetch(PUSH_API+path,{method,headers:{'Authorization':'Bearer '+pushCfg().token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(!r.ok)throw new Error('servidor respondeu '+r.status);
+  return r.json().catch(()=>({}));
+}
+let syncTimer=null;
+function syncReminders(){
+  if(!pushCfg().enabled||!pushCfg().token||!pushReady())return;
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(()=>{pushFetch('/reminders','PUT',{reminders:buildReminders()}).catch(()=>{})},800);
+}
+async function enablePush(){
+  if(!pushReady()){status('Notificações ainda por configurar.');return}
+  if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){status('Este aparelho não suporta notificações da app. Instala a app no ecrã principal.');return}
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){status('Permissão de notificações recusada.');return}
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:fromB64u(VAPID_PUBLIC_KEY)});
+    const token=pushCfg().token||b64u(crypto.getRandomValues(new Uint8Array(32)));
+    D.notificacoes={enabled:true,token};save();
+    await pushFetch('/subscribe','POST',{subscription:sub.toJSON(),reminders:buildReminders()});
+    status('Notificações ativadas.');render();
+  }catch(e){status('Não foi possível ativar as notificações.')}
+}
+async function disablePush(){
+  try{
+    if(pushCfg().token&&pushReady())await pushFetch('/all','DELETE').catch(()=>{});
+    const reg=await navigator.serviceWorker.ready;
+    const sub=await reg.pushManager.getSubscription();
+    if(sub)await sub.unsubscribe();
+  }catch(e){}
+  D.notificacoes={enabled:false};save();status('Notificações desligadas e dados apagados do servidor.');render();
+}
+const pushCard=()=>{
+  if(!pushReady())return `<div class="card"><h2>Notificações</h2><small>Ainda por configurar no servidor.</small></div>`;
+  const on=!!pushCfg().enabled;
+  return `<div class="card"><h2>Notificações</h2><small>${on?'Ativas: avisos na véspera às 20h e no dia às 8h para testes e listas com dia. Só título, data e hora saem do telemóvel.':'Avisos na véspera às 20h e no dia às 8h para testes e listas com dia. Só título, data e hora saem do telemóvel.'}</small>
+  ${on?'<div class="row"><button class="grow" data-a="pushtest">Enviar teste</button><button class="grow" data-a="pushoff">Desligar e apagar</button></div>':'<button class="main" data-a="pushon">Ativar notificações</button>'}</div>`;
+};
 const hello=()=>{const h=new Date().getHours();return h>=6&&h<12?'Bom dia':h>=12&&h<19?'Boa tarde':'Boa noite'};
 function render(){
   const a=document.activeElement,keep=a&&a.id&&$('#view').contains(a)?a.id:null;
@@ -447,6 +532,9 @@ document.addEventListener('click',e=>{
   if(a==='kind'){S.kind=k;clear('cat')}
   if(a==='cancel'){S.note=null;clear('note')}
   if(a==='edit'){S.note=id;S.drafts.note=D.notas.e[id].text;$('main').scrollTop=0}
+  if(a==='pushon')return enablePush();
+  if(a==='pushoff')return disablePush();
+  if(a==='pushtest'){pushFetch('/test','POST').then(()=>status('Teste enviado.')).catch(()=>status('Não foi possível enviar o teste.'));return}
   if(a==='settings'){S.settings=!S.settings;$('main').scrollTop=0}
   if(a==='ltoggle'){const l=D.listas?.e?.[id];if(l)return put('listas',id,{...l,items:(l.items||[]).map(i=>i.id===k?{...i,done:!i.done}:i)})}
   if(a==='ldelitem'){const l=D.listas?.e?.[id];if(l)return put('listas',id,{...l,items:(l.items||[]).filter(i=>i.id!==k)})}
@@ -484,7 +572,7 @@ const backup=()=>`<div class="card"><h2>Cópia de segurança</h2><small>Os teus 
 /* arranque */
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 try{D=JSON.parse(localStorage.getItem('painel'))||{}}catch(e){}
-ready=true;$('#status').textContent='';render();
+ready=true;$('#status').textContent='';render();syncReminders();
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
