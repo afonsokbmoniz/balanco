@@ -432,9 +432,20 @@ async function disablePush(){
 const pushCard=()=>{
   if(!pushReady())return `<div class="card"><h2>Notificações</h2><small>Ainda por configurar no servidor.</small></div>`;
   const on=!!pushCfg().enabled;
-  return `<div class="card"><h2>Notificações</h2><small>${on?'Ativas: avisos na véspera às 20h e no dia às 8h para testes e listas com dia. Só título, data e hora saem do telemóvel.':'Avisos na véspera às 20h e no dia às 8h para testes e listas com dia. Só título, data e hora saem do telemóvel.'}</small>
+  return `<div class="card"><h2>Notificações</h2><small>${on?'Ativas: avisos na véspera às 20h e no dia às 8h para testes e listas com dia. Só título, data e hora saem do telemóvel. A app também conta aparelhos de forma anónima, um sinal por dia, sem nome nem dados teus.':'Avisos na véspera às 20h e no dia às 8h para testes e listas com dia. Só título, data e hora saem do telemóvel. A app também conta aparelhos de forma anónima, um sinal por dia, sem nome nem dados teus.'}</small>
   ${on?'<div class="row"><button class="grow" data-a="pushtest">Enviar teste</button><button class="grow" data-a="pushoff">Desligar e apagar</button></div>':'<button class="main" data-a="pushon">Ativar notificações</button>'}</div>`;
 };
+
+/* contagem anónima de aparelhos: um sinal por dia, sem dados pessoais */
+function pingUso(){
+  try{
+    const day=today();
+    if(D.uso?.last===day||!pushReady())return;
+    if(!D.uso?.id)D.uso={id:b64u(crypto.getRandomValues(new Uint8Array(24)))};
+    D.uso.last=day;save();
+    fetch(PUSH_API+'/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:D.uso.id})}).catch(()=>{});
+  }catch(e){}
+}
 const hello=()=>{const h=new Date().getHours();return h>=6&&h<12?'Bom dia':h>=12&&h<19?'Boa tarde':'Boa noite'};
 function render(){
   const a=document.activeElement,keep=a&&a.id&&$('#view').contains(a)?a.id:null;
@@ -572,7 +583,7 @@ const backup=()=>`<div class="card"><h2>Cópia de segurança</h2><small>Os teus 
 /* arranque */
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 try{D=JSON.parse(localStorage.getItem('painel'))||{}}catch(e){}
-ready=true;$('#status').textContent='';render();syncReminders();
+ready=true;$('#status').textContent='';render();syncReminders();pingUso();
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
